@@ -357,8 +357,40 @@ static void _loadAudioLowPassFilterSettings(void) {
 #define GBA_CC_BG         0.21f
 #define GBA_CC_GAMMA_ADJ  1.0f
 
+/* April 2026 re-scan (Pokefan531 Gen 3, alpha.61): the GBA
+ * colour space re-measured from a fresh capture — gamma 2.2
+ * with the measured GBAGamma ramp below, and a re-measured
+ * matrix. Kept alongside the 2019 constants; the profile key
+ * picks which set _initColorCorrection uses. */
+#define GBA_CC_LUM_2026       0.8915f
+#define GBA_CC_R_2026         0.8988f
+#define GBA_CC_G_2026         0.6217f
+#define GBA_CC_B_2026         0.5731f
+#define GBA_CC_RG_2026        0.1163f
+#define GBA_CC_RB_2026        0.1831f
+#define GBA_CC_GR_2026        0.2229f
+#define GBA_CC_GB_2026        0.2438f
+#define GBA_CC_BR_2026       -0.1217f
+#define GBA_CC_BG_2026        0.2620f
+#define GBA_CC_GAMMA_ADJ_2026 0.0f
+
+/* The 2026 re-scan's measured gamma ramp: the GBA output level
+ * (0-255) for each 5-bit input value. The 2019 curve expands
+ * v/31 at gamma 3.2; the re-scan expands GBAGamma[v]/255 at
+ * gamma 2.2. */
+static const int GBAGamma[32] = {
+	0, 3, 6, 10, 15, 25, 36, 50,
+	62, 71, 82, 92, 102, 109, 116, 124,
+	131, 138, 145, 152, 160, 168, 176, 184,
+	193, 202, 211, 218, 229, 240, 249, 255
+};
+
 static mColor* ccLUT               = NULL;
 static unsigned ccType             = 0;
+/* Colour profile (alpha.61): 0 = the 2019 constants, 1 = the
+ * April 2026 re-scan. Read from the bridge-seeded
+ * mgba_gb_color_profile key in _loadColorCorrectionSettings. */
+static unsigned ccProfile          = 0;
 static bool colorCorrectionEnabled = false;
 
 static void _initColorCorrection(void) {
@@ -429,17 +461,33 @@ static void _initColorCorrection(void) {
 
 	switch (model) {
 		case GB_MODEL_AGB:
-			ccLum = GBA_CC_LUM;
-			ccR   = GBA_CC_R;
-			ccG   = GBA_CC_G;
-			ccB   = GBA_CC_B;
-			ccRG  = GBA_CC_RG;
-			ccRB  = GBA_CC_RB;
-			ccGR  = GBA_CC_GR;
-			ccGB  = GBA_CC_GB;
-			ccBR  = GBA_CC_BR;
-			ccBG  = GBA_CC_BG;
-			adjustedGamma = CC_TARGET_GAMMA + GBA_CC_GAMMA_ADJ;
+			if (ccProfile == 1) {
+				/* April 2026 re-scan constants. */
+				ccLum = GBA_CC_LUM_2026;
+				ccR   = GBA_CC_R_2026;
+				ccG   = GBA_CC_G_2026;
+				ccB   = GBA_CC_B_2026;
+				ccRG  = GBA_CC_RG_2026;
+				ccRB  = GBA_CC_RB_2026;
+				ccGR  = GBA_CC_GR_2026;
+				ccGB  = GBA_CC_GB_2026;
+				ccBR  = GBA_CC_BR_2026;
+				ccBG  = GBA_CC_BG_2026;
+				adjustedGamma = CC_TARGET_GAMMA + GBA_CC_GAMMA_ADJ_2026;
+			} else {
+				/* 2019 constants (the core's original curve). */
+				ccLum = GBA_CC_LUM;
+				ccR   = GBA_CC_R;
+				ccG   = GBA_CC_G;
+				ccB   = GBA_CC_B;
+				ccRG  = GBA_CC_RG;
+				ccRB  = GBA_CC_RB;
+				ccGR  = GBA_CC_GR;
+				ccGB  = GBA_CC_GB;
+				ccBR  = GBA_CC_BR;
+				ccBG  = GBA_CC_BG;
+				adjustedGamma = CC_TARGET_GAMMA + GBA_CC_GAMMA_ADJ;
+			}
 			break;
 		case GB_MODEL_CGB:
 			ccLum = GBC_CC_LUM;
@@ -484,10 +532,19 @@ static void _initColorCorrection(void) {
 		const unsigned r = color >> 11 & 0x1F;
 		const unsigned g = color >>  6 & 0x1F;
 		const unsigned b = color       & 0x1F;
-		/* Perform gamma expansion */
-		float rFloat = pow((float)r * rgbMaxInv, adjustedGamma);
-		float gFloat = pow((float)g * rgbMaxInv, adjustedGamma);
-		float bFloat = pow((float)b * rgbMaxInv, adjustedGamma);
+		/* Perform gamma expansion: the 2026 re-scan expands
+		 * through the measured GBAGamma ramp at gamma 2.2; the
+		 * 2019 curve expands v/31 at gamma 3.2. */
+		float rFloat, gFloat, bFloat;
+		if (ccProfile == 1) {
+			rFloat = pow((float)GBAGamma[r] * (1.0f / 255.0f), CC_TARGET_GAMMA);
+			gFloat = pow((float)GBAGamma[g] * (1.0f / 255.0f), CC_TARGET_GAMMA);
+			bFloat = pow((float)GBAGamma[b] * (1.0f / 255.0f), CC_TARGET_GAMMA);
+		} else {
+			rFloat = pow((float)r * rgbMaxInv, adjustedGamma);
+			gFloat = pow((float)g * rgbMaxInv, adjustedGamma);
+			bFloat = pow((float)b * rgbMaxInv, adjustedGamma);
+		}
 		/* Perform colour mangling */
 		float rCorrect = ccLum * ((ccR  * rFloat) + (ccGR * gFloat) + (ccBR * bFloat));
 		float gCorrect = ccLum * ((ccRG * rFloat) + (ccG  * gFloat) + (ccBG * bFloat));
@@ -515,7 +572,9 @@ static void _initColorCorrection(void) {
 static void _loadColorCorrectionSettings(void) {
 	struct retro_variable var;
 	unsigned oldCcType = ccType;
+	unsigned oldCcProfile = ccProfile;
 	ccType = 0;
+	ccProfile = 0;
 
 	var.key = "mgba_color_correction";
 	var.value = 0;
@@ -530,9 +589,22 @@ static void _loadColorCorrectionSettings(void) {
 		}
 	}
 
+	/* The profile key is a bridge-seeded GET_VARIABLE key, not a
+	 * core option (libretro_core_options.h): "2019" is the
+	 * core's original curve, "2026" the April 2026 re-scan. It
+	 * only matters while correction is on (ccType != 0). */
+	var.key = "mgba_gb_color_profile";
+	var.value = 0;
+
+	if (environCallback(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
+		if (strcmp(var.value, "2026") == 0) {
+			ccProfile = 1;
+		}
+	}
+
 	if (ccType == 0) {
 		colorCorrectionEnabled = false;
-	} else if (ccType != oldCcType) {
+	} else if (ccType != oldCcType || ccProfile != oldCcProfile) {
 		_initColorCorrection();
 	}
 }
