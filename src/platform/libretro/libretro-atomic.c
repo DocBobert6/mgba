@@ -35,6 +35,9 @@ typedef char atomic_affine_vram_check[ATOMIC_AFFINE_VRAM_SIZE == 0x18000 ? 1 : -
 typedef char atomic_affine_palette_rows_check[ATOMIC_AFFINE_PALETTE_ROWS == GBA_VIDEO_VERTICAL_PIXELS ? 1 : -1];
 typedef char atomic_affine_palette_cols_check[ATOMIC_AFFINE_PALETTE_COLS == 512 ? 1 : -1];
 typedef char atomic_affine_versions_check[ATOMIC_AFFINE_VERSIONS_COUNT == ATOMIC_AFFINE_PALETTE_GENS + 2 ? 1 : -1];
+typedef char atomic_oam_size_check[ATOMIC_OAM_SIZE == 1024 ? 1 : -1];
+typedef char atomic_oam_index_check[ATOMIC_OAM_INDEX_SIZE == ATOMIC_LAYERS_PIXELS ? 1 : -1];
+typedef char atomic_oam_gens_check[ATOMIC_OAM_GENERATIONS_COUNT == GBA_VIDEO_VERTICAL_PIXELS ? 1 : -1];
 
 /* Second set of layer planes holding the colour-corrected colours.
    Written by atomic_layers_apply_color_correction() once per frame
@@ -321,4 +324,57 @@ size_t atomic_affine_palette_history_size(void) {
 
 size_t atomic_affine_versions_size(void) {
 	return ATOMIC_AFFINE_VERSIONS_COUNT * sizeof(uint32_t);
+}
+
+/* Atomic affine sprites (alpha.63, item 26). */
+
+static bool _atomicOamAllocated(struct GBAVideoSoftwareRenderer* renderer) {
+	if (!_atomicLayersAllocated(renderer)) {
+		return false;
+	}
+	return renderer->atomicObjIndex != NULL;
+}
+
+int atomic_oam_available(void) {
+	return _atomicOamAllocated(_atomicRenderer()) ? 1 : 0;
+}
+
+int atomic_oam_get_snapshot(uint8_t* out) {
+	struct GBAVideoSoftwareRenderer* renderer = _atomicRenderer();
+	if (!_atomicOamAllocated(renderer) || !out) {
+		return 0;
+	}
+	memcpy(out, renderer->atomicOamSnapshot, ATOMIC_OAM_SIZE);
+	return 1;
+}
+
+int atomic_oam_get_sprite_index(uint8_t* out) {
+	struct GBAVideoSoftwareRenderer* renderer = _atomicRenderer();
+	if (!_atomicOamAllocated(renderer) || !out) {
+		return 0;
+	}
+	memcpy(out, renderer->atomicObjIndex, ATOMIC_OAM_INDEX_SIZE);
+	return 1;
+}
+
+int atomic_oam_get_generations(uint32_t* out) {
+	struct GBAVideoSoftwareRenderer* renderer = _atomicRenderer();
+	if (!_atomicOamAllocated(renderer) || !out) {
+		return 0;
+	}
+	memcpy(out, renderer->atomicOamGenHistory,
+	       ATOMIC_OAM_GENERATIONS_COUNT * sizeof(uint32_t));
+	return 1;
+}
+
+size_t atomic_oam_snapshot_size(void) {
+	return ATOMIC_OAM_SIZE;
+}
+
+size_t atomic_oam_sprite_index_size(void) {
+	return ATOMIC_OAM_INDEX_SIZE;
+}
+
+size_t atomic_oam_generations_size(void) {
+	return ATOMIC_OAM_GENERATIONS_COUNT * sizeof(uint32_t);
 }

@@ -442,6 +442,12 @@ static void GBAVideoSoftwareRendererWriteVRAM(struct GBAVideoRenderer* renderer,
 static void GBAVideoSoftwareRendererWriteOAM(struct GBAVideoRenderer* renderer, uint32_t oam) {
 	struct GBAVideoSoftwareRenderer* softwareRenderer = (struct GBAVideoSoftwareRenderer*) renderer;
 	UNUSED(oam);
+	/* Alpha.63 (item 26): every OAM write retires the
+	   affine-sprite snapshot — all OAM writes funnel
+	   through here (CPU 8/16/32-bit stores and DMA), so no
+	   write can slip past. The per-scanline history in
+	   AtomicSnapshotScanline records this counter. */
+	++softwareRenderer->atomicOamGen;
 	softwareRenderer->oamDirty = 1;
 	memset(softwareRenderer->scanlineDirty, 0xFFFFFFFF, sizeof(softwareRenderer->scanlineDirty));
 }
@@ -1222,6 +1228,12 @@ static void GBAVideoSoftwareRendererAtomicAlloc(struct GBAVideoSoftwareRenderer*
 	if (!renderer->atomicPaletteHistory) {
 		renderer->atomicPaletteHistory = malloc(GBA_VIDEO_VERTICAL_PIXELS * 512 * sizeof(mColor));
 	}
+	/* Atomic affine sprites (alpha.63, item 26): the
+	   winning-sprite-index plane, 240x160 bytes. Starts
+	   at 0xFF (no winner) — 0 is a real sprite index. */
+	if (!renderer->atomicObjIndex) {
+		renderer->atomicObjIndex = malloc(ATOMIC_LAYER_PIXELS * sizeof(uint8_t));
+	}
 	/* Start empty: no layer covers any pixel, no metadata. A partial
 	   allocation (any plane NULL) simply captures nothing for that
 	   plane; the accessors report it. */
@@ -1246,6 +1258,10 @@ static void GBAVideoSoftwareRendererAtomicAlloc(struct GBAVideoSoftwareRenderer*
 		memset(renderer->atomicPaletteHistory, 0,
 		       GBA_VIDEO_VERTICAL_PIXELS * 512 * sizeof(mColor));
 	}
+	if (renderer->atomicObjIndex) {
+		memset(renderer->atomicObjIndex, 0xFF,
+		       ATOMIC_LAYER_PIXELS * sizeof(uint8_t));
+	}
 }
 
 static void GBAVideoSoftwareRendererAtomicFree(struct GBAVideoSoftwareRenderer* renderer) {
@@ -1264,6 +1280,8 @@ static void GBAVideoSoftwareRendererAtomicFree(struct GBAVideoSoftwareRenderer* 
 	}
 	free(renderer->atomicPaletteHistory);
 	renderer->atomicPaletteHistory = NULL;
+	free(renderer->atomicObjIndex);
+	renderer->atomicObjIndex = NULL;
 }
 
 static void GBAVideoSoftwareRendererAtomicClearScanline(struct GBAVideoSoftwareRenderer* renderer, int y) {
@@ -1279,6 +1297,7 @@ static void GBAVideoSoftwareRendererAtomicClearScanline(struct GBAVideoSoftwareR
 	}
 	memset(renderer->atomicObjRawColor, 0, sizeof(renderer->atomicObjRawColor));
 	memset(renderer->atomicObjRawFlags, 0, sizeof(renderer->atomicObjRawFlags));
+	memset(renderer->atomicObjRawIndex, 0xFF, sizeof(renderer->atomicObjRawIndex));
 	/* Atomic mosaic (Phase 2.6): defence in depth — the flag is
 	   reset at the top of every PreprocessSprite call; clearing it
 	   here too means a missed reset can only smear one scanline. */
@@ -1312,6 +1331,27 @@ static void GBAVideoSoftwareRendererAtomicSnapshotScanline(struct GBAVideoSoftwa
 		       renderer->atomicObjRawColor, GBA_VIDEO_HORIZONTAL_PIXELS * sizeof(mColor));
 		memcpy(&renderer->atomicLayerFlags[ATOMIC_LAYER_COUNT - 1][(size_t) y * GBA_VIDEO_HORIZONTAL_PIXELS],
 		       renderer->atomicObjRawFlags, GBA_VIDEO_HORIZONTAL_PIXELS * sizeof(uint8_t));
+	}
+	/* Atomic affine sprites (alpha.63, item 26): the
+	   winning-sprite-index row, the OAM generation for
+	   this scanline, and — on scanline 0 only — the
+	   frame's OAM snapshot. Scanline 0 runs before any
+	   mid-frame OAM rewrite can land (OAM writes mark
+	   every scanline dirty, so a stale scanline 0 cannot
+	   outlive a rewrite), and vblank writes for the NEXT
+	   frame land after it — so the snapshot is the OAM
+	   this frame was drawn with. A scanline whose
+	   generation differs from scanline 0's was drawn from
+	   different OAM; the frontend falls back to the 1x
+	   OBJ plane there. The snapshot is a no-op when the
+	   renderer has no OAM yet (never, once associated). */
+	if (renderer->atomicObjIndex) {
+		memcpy(&renderer->atomicObjIndex[(size_t) y * GBA_VIDEO_HORIZONTAL_PIXELS],
+		       renderer->atomicObjRawIndex, GBA_VIDEO_HORIZONTAL_PIXELS * sizeof(uint8_t));
+	}
+	renderer->atomicOamGenHistory[y] = renderer->atomicOamGen;
+	if (y == 0 && renderer->d.oam) {
+		memcpy(renderer->atomicOamSnapshot, renderer->d.oam, sizeof(renderer->atomicOamSnapshot));
 	}
 	meta = &renderer->atomicMeta[y];
 	memset(meta, 0, sizeof(*meta));

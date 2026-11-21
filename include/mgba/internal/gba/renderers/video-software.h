@@ -184,6 +184,30 @@ struct GBAVideoSoftwareRenderer {
 	   AtomicClearScanline). _atomicObjStore ORs ATOMIC_FLAG_MOSAIC
 	   into the flag byte while this is set. */
 	bool atomicObjMosaic;
+	/* Atomic affine sprites (alpha.63, item 26): the winning
+	   sprite's OAM index per pixel. atomicObjRawIndex mirrors
+	   atomicObjRawColor for the in-progress scanline (0xFF =
+	   no sprite won the pixel); atomicObjIndex is the 240x160
+	   plane, copied in AtomicSnapshotScanline alongside the OBJ
+	   colour/flag rows. Written by _atomicObjStore (which knows
+	   the sprite index from PreprocessSprite); the flags-only
+	   update deliberately leaves it alone — the colour winner
+	   is unchanged there. */
+	uint8_t atomicObjRawIndex[GBA_VIDEO_HORIZONTAL_PIXELS];
+	uint8_t* atomicObjIndex;
+	/* The frame's OAM snapshot (1024 raw bytes) plus the
+	   per-scanline OAM generation history. The snapshot is taken
+	   in AtomicSnapshotScanline for scanline 0 — the OAM the
+	   frame was drawn with (vblank writes for the next frame
+	   land after it). atomicOamGen bumps on every OAM write
+	   (GBAVideoSoftwareRendererWriteOAM, which every CPU/DMA
+	   OAM write reaches); the history records it at each
+	   scanline's snapshot, so a scanline whose generation
+	   differs from scanline 0's was drawn from different OAM
+	   and the frontend falls back to the 1x OBJ plane there. */
+	uint8_t atomicOamSnapshot[sizeof(union GBAOAM)];
+	uint32_t atomicOamGen;
+	uint32_t atomicOamGenHistory[GBA_VIDEO_VERTICAL_PIXELS];
 	/* In-progress OBJWIN mask (30 bytes, bit x of byte x>>3), taken
 	   from row[] BEFORE PostprocessBuffer: passes (a)/(b) replace
 	   row entries with bare colours and drop the FLAG_OBJWIN bits,

@@ -194,6 +194,66 @@ size_t atomic_affine_vram_size(void);
 size_t atomic_affine_palette_history_size(void);
 size_t atomic_affine_versions_size(void);
 
+/* Affine sprites (alpha.63, item 26 -> item 17). The software
+   renderer records, per scanline, the OAM index of the sprite
+   that won each OBJ pixel (the coverage authority, mirroring
+   the BG affine pass's parent rule), and snapshots the raw OAM
+   once per frame at scanline 0 plus one generation counter per
+   scanline (bumped on every OAM write). The frontend replays
+   the hardware's affine sprite transform per output pixel
+   from those three inputs plus the VRAM and palette history
+   the affine API already exports; the 1x OBJ plane stays the
+   coverage authority (a 2x pixel is drawn only where its 1x
+   parent was won by that affine sprite). Non-affine sprites
+   are untouched, mosaic affine sprites fall back to the 1x
+   plane, and a scanline whose generation differs from
+   scanline 0's falls back too (mid-frame OAM rewrite).
+   The OAM snapshot is raw bytes (1024: 128 sprites x
+   attr0/1/2 + fill) — the frontend decodes the strided
+   affine matrix layout itself (GBAOAMMatrix pads each int16
+   to 4: a at group+6, b at +14, c at +22, d at +30, group base
+   grp*32 — a consecutive int16 read decodes garbage). */
+
+/* Geometry, kept in sync with the renderer by the host harness. */
+#define ATOMIC_OAM_SIZE 1024
+#define ATOMIC_OAM_SPRITE_COUNT 128
+#define ATOMIC_OAM_INDEX_SIZE (ATOMIC_LAYERS_WIDTH * ATOMIC_LAYERS_HEIGHT)
+#define ATOMIC_OAM_INDEX_NONE 0xFF
+#define ATOMIC_OAM_GENERATIONS_COUNT 160
+
+/* 1 when the OAM data is available (i.e. the layer capture is
+   allocated and the sprite-index plane is allocated). 0 before
+   a game is loaded or on any other renderer. Frontends fall
+   back to the ScaleFX pass when 0. */
+int atomic_oam_available(void);
+
+/* Copy the frame's raw OAM snapshot (ATOMIC_OAM_SIZE bytes)
+   into the caller's buffer. Returns 1 on success, 0 when OAM
+   data is unavailable. */
+int atomic_oam_get_snapshot(uint8_t* out);
+
+/* Copy the per-1x-pixel winning sprite index plane
+   (ATOMIC_OAM_INDEX_SIZE bytes, 240x160, row-major: 0-127 is
+   the winning sprite's OAM index, 0xFF is none) into the
+   caller's buffer. Returns 1 on success, 0 when OAM data is
+   unavailable. */
+int atomic_oam_get_sprite_index(uint8_t* out);
+
+/* Copy the per-scanline OAM generation history (160 u32s,
+   scanline order) into the caller's array, which must hold
+   atomic_oam_generations_size() bytes. A scanline whose
+   generation differs from scanline 0's was drawn from
+   different OAM. Returns 1 on success, 0 when OAM data is
+   unavailable. */
+int atomic_oam_get_generations(uint32_t* out);
+
+/* Sizes in bytes of the OAM snapshot (1024), the sprite-index
+   plane (38400) and the generations word (640). Frontends size
+   their buffers from these, never from hardcoded constants. */
+size_t atomic_oam_snapshot_size(void);
+size_t atomic_oam_sprite_index_size(void);
+size_t atomic_oam_generations_size(void);
+
 /* MP2K HLE (alpha.55): a per-game rebuild of Nintendo's software
    music mixer (NanoBoyAdvance's MP2K HLE, ported to C in
    libretro-mp2k.c), replacing the DMA FIFO audio with a float mix

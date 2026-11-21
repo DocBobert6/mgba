@@ -145,7 +145,7 @@ static inline void _atomicStore(struct GBAVideoSoftwareRenderer* renderer, unsig
 // new sprite). A sprite's TARGET_2 comes from target2Obj, which
 // PostprocessSprite ORs in at composite time — the sprite flags word
 // never carries it.
-static inline void _atomicObjStore(struct GBAVideoSoftwareRenderer* renderer, int x, mColor color, uint32_t flags, bool semiTransparent) {
+static inline void _atomicObjStore(struct GBAVideoSoftwareRenderer* renderer, int x, mColor color, uint32_t flags, bool semiTransparent, int spriteIndex) {
 	uint8_t b;
 	if (!renderer->atomicLayersEnabled) {
 		return;
@@ -169,6 +169,10 @@ static inline void _atomicObjStore(struct GBAVideoSoftwareRenderer* renderer, in
 	}
 	renderer->atomicObjRawColor[x] = color;
 	renderer->atomicObjRawFlags[x] = b;
+	/* Alpha.63: the winning sprite's OAM index, alongside
+	   the colour/flags — the coverage authority for the
+	   affine-sprite 2x pass (the 1x parent's winner). */
+	renderer->atomicObjRawIndex[x] = (uint8_t) spriteIndex;
 }
 
 static inline void _atomicObjUpdateFlags(struct GBAVideoSoftwareRenderer* renderer, int x, uint32_t flags) {

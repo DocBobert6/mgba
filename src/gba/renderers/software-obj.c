@@ -80,7 +80,7 @@
 	if ((current & FLAG_ORDER_MASK) > flags) { \
 		if (tileData) { \
 			renderer->spriteLayer[outX] = palette[tileData] | flags; \
-			_atomicObjStore(renderer, outX, atomicPalette[tileData], flags, atomicSemi); \
+			_atomicObjStore(renderer, outX, atomicPalette[tileData], flags, atomicSemi, index); \
 		} else if (current != FLAG_UNWRITTEN) { \
 			renderer->spriteLayer[outX] = (current & ~(FLAG_ORDER_MASK | FLAG_REBLEND | FLAG_TARGET_1)) | (flags & (FLAG_ORDER_MASK | FLAG_REBLEND | FLAG_TARGET_1)); \
 			_atomicObjUpdateFlags(renderer, outX, flags); \
@@ -95,7 +95,7 @@
 		if (tileData) { \
 			unsigned color = (renderer->row[outX] & FLAG_OBJWIN) ? objwinPalette[tileData] : palette[tileData]; \
 			renderer->spriteLayer[outX] = color | flags; \
-			_atomicObjStore(renderer, outX, atomicPalette[tileData], flags, atomicSemi); \
+			_atomicObjStore(renderer, outX, atomicPalette[tileData], flags, atomicSemi, index); \
 		} else if (current != FLAG_UNWRITTEN) { \
 			renderer->spriteLayer[outX] = (current & ~(FLAG_ORDER_MASK | FLAG_REBLEND | FLAG_TARGET_1)) | (flags & (FLAG_ORDER_MASK | FLAG_REBLEND | FLAG_TARGET_1)); \
 			_atomicObjUpdateFlags(renderer, outX, flags); \
@@ -125,7 +125,7 @@
 	if ((current & FLAG_ORDER_MASK) > flags) { \
 		if (tileData) { \
 			renderer->spriteLayer[outX] = palette[tileData] | flags; \
-			_atomicObjStore(renderer, outX, atomicPalette[tileData], flags, atomicSemi); \
+			_atomicObjStore(renderer, outX, atomicPalette[tileData], flags, atomicSemi, index); \
 		} else if (current != FLAG_UNWRITTEN) { \
 			renderer->spriteLayer[outX] = (current & ~(FLAG_ORDER_MASK | FLAG_REBLEND | FLAG_TARGET_1)) | (flags & (FLAG_ORDER_MASK | FLAG_REBLEND | FLAG_TARGET_1)); \
 			_atomicObjUpdateFlags(renderer, outX, flags); \
@@ -140,7 +140,7 @@
 		if (tileData) { \
 			unsigned color = (renderer->row[outX] & FLAG_OBJWIN) ? objwinPalette[tileData] : palette[tileData]; \
 			renderer->spriteLayer[outX] = color | flags; \
-			_atomicObjStore(renderer, outX, atomicPalette[tileData], flags, atomicSemi); \
+			_atomicObjStore(renderer, outX, atomicPalette[tileData], flags, atomicSemi, index); \
 		} else if (current != FLAG_UNWRITTEN) { \
 			renderer->spriteLayer[outX] = (current & ~(FLAG_ORDER_MASK | FLAG_REBLEND | FLAG_TARGET_1)) | (flags & (FLAG_ORDER_MASK | FLAG_REBLEND | FLAG_TARGET_1)); \
 			_atomicObjUpdateFlags(renderer, outX, flags); \
